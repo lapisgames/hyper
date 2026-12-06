@@ -646,6 +646,49 @@
             border-top: 1px solid #1e293b;
         }
 
+        .wait-name-edit-box {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .wait-name-input {
+            flex: 1;
+            min-width: 0;
+            background: rgba(15, 23, 42, 0.96);
+            border: 1px solid #475569;
+            border-radius: 9px;
+            padding: 8px 10px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #ffffff;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .wait-name-input:focus {
+            border-color: #38bdf8;
+        }
+
+        .wait-name-input:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .btn-wait-name-edit {
+            background: #0284c7;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 800;
+            padding: 8px 12px;
+            border-radius: 9px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
         .seat-left {
             display: flex;
             align-items: center;
@@ -1988,6 +2031,10 @@
                         <span id="wait-white-name" style="font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">待機中...</span>
                     </div>
                     <span id="wait-white-badge" class="seat-badge">未入室</span>
+                </div>
+                <div class="wait-name-edit-box">
+                    <input type="text" id="input-waiting-name" class="wait-name-input" maxlength="16" placeholder="名前を変更（最大16文字）">
+                    <button id="btn-waiting-name-edit" type="button" class="btn-wait-name-edit">編集</button>
                 </div>
             </div>
 
@@ -4107,6 +4154,51 @@
                 return true;
             }
 
+            function applyWaitingRoomNameEdit() {
+                if (!gameState || gameState.phase !== 'waiting' || playMode !== 'online') return;
+                const myReady = isHost ? Boolean(gameState.hostReady) : Boolean(gameState.guestReady);
+                if (myReady) {
+                    showToast('準備完了を解除してから名前を編集してください', 'warning');
+                    return;
+                }
+
+                const waitInput = document.getElementById('input-waiting-name');
+                if (!waitInput) return;
+                const nextName = sanitizeName(waitInput.value, myNickName);
+                myNickName = nextName;
+                waitInput.value = nextName;
+
+                const lobbyInput = document.getElementById('input-player-name');
+                if (lobbyInput) lobbyInput.value = nextName;
+
+                if (myColor === 1) {
+                    gameState.blackName = nextName;
+                } else if (myColor === 2) {
+                    gameState.whiteName = nextName;
+                }
+                gameState.updatedAt = Date.now();
+
+                saveSessionToLocalStorage();
+                renderWaitingRoom();
+
+                const peerColor = myColor === 1 ? 2 : 1;
+                if (conn && conn.open) {
+                    sendToPeer({
+                        type: 'NAME_UPDATE',
+                        name: nextName
+                    });
+                    sendToPeer({
+                        type: 'SYNC_HANDSHAKE',
+                        state: gameState,
+                        yourColor: peerColor
+                    });
+                } else {
+                    triggerAutoReconnect();
+                }
+
+                showToast(`名前を「${nextName}」に変更しました`, 'success');
+            }
+
             function toggleMyReadyState() {
                 if (!gameState || gameState.phase !== 'waiting' || playMode !== 'online') return;
 
@@ -4346,6 +4438,18 @@
                             renderWaitingRoom();
                             switchView('waiting');
                             showToast(`${guestName} さんが入室しました！お互い「準備完了」を押してください`, 'success');
+                            break;
+                        }
+
+                        case 'NAME_UPDATE': {
+                            if (!gameState || gameState.phase !== 'waiting') return;
+                            const updatedGuestName = sanitizeName(msg.name, generateRandomAnimalNickname());
+                            if (myColor === 1) gameState.whiteName = updatedGuestName;
+                            else gameState.blackName = updatedGuestName;
+                            gameState.guestJoined = true;
+                            gameState.updatedAt = Date.now();
+                            saveSessionToLocalStorage();
+                            renderWaitingRoom();
                             break;
                         }
 
@@ -4668,6 +4772,17 @@
                             stopHeartbeatAndHealthCheck();
                             setConnectionBadge('disconnected', '相手が退出');
                             break;
+
+                        case 'NAME_UPDATE': {
+                            if (!gameState || gameState.phase !== 'waiting') return;
+                            const updatedHostName = sanitizeName(msg.name, generateRandomAnimalNickname());
+                            if (myColor === 1) gameState.whiteName = updatedHostName;
+                            else gameState.blackName = updatedHostName;
+                            gameState.updatedAt = Date.now();
+                            saveSessionToLocalStorage();
+                            renderWaitingRoom();
+                            break;
+                        }
 
                         case 'READY_TOGGLE': {
                             if (!gameState || gameState.phase !== 'waiting') return;
@@ -5326,6 +5441,14 @@
                 const readyBtn = document.getElementById('btn-toggle-ready');
                 const readyBtnText = document.getElementById('btn-toggle-ready-text');
                 const readyHint = document.getElementById('ready-hint-text');
+
+                const waitNameInput = document.getElementById('input-waiting-name');
+                const waitNameEditBtn = document.getElementById('btn-waiting-name-edit');
+                if (waitNameInput && document.activeElement !== waitNameInput) {
+                    waitNameInput.value = myNickName;
+                }
+                if (waitNameInput) waitNameInput.disabled = myReady;
+                if (waitNameEditBtn) waitNameEditBtn.disabled = myReady;
 
                 if (myReady) {
                     readyBtn.classList.add('is-ready');
@@ -6273,6 +6396,17 @@
                 });
                 document.getElementById('btn-close-sns-modal').addEventListener('click', () => {
                     document.getElementById('sns-invite-modal').classList.add('hidden');
+                });
+
+                document.getElementById('btn-waiting-name-edit').addEventListener('click', () => {
+                    applyWaitingRoomNameEdit();
+                });
+
+                document.getElementById('input-waiting-name').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        applyWaitingRoomNameEdit();
+                    }
                 });
 
                 document.getElementById('btn-toggle-ready').addEventListener('click', () => {
