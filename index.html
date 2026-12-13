@@ -4363,7 +4363,11 @@
 
             function initHostPeer(roomId, isSilentRestore = false) {
                 if (typeof Peer === 'undefined') {
-                    showToast('通信ライブラリを読み込み中です。数秒後にお試しください', 'warning');
+                    setTimeout(() => {
+                        if (!intentionalLeave && isHost && currentRoomId === roomId) {
+                            initHostPeer(roomId, isSilentRestore);
+                        }
+                    }, 200);
                     return;
                 }
 
@@ -4462,7 +4466,11 @@
 
             function initGuestPeer(roomId, isSilentRestore = false) {
                 if (typeof Peer === 'undefined') {
-                    showToast('通信ライブラリを読み込み中です。数秒後にお試しください', 'warning');
+                    setTimeout(() => {
+                        if (!intentionalLeave && !isHost && currentRoomId === roomId) {
+                            initGuestPeer(roomId, isSilentRestore);
+                        }
+                    }, 200);
                     return;
                 }
 
@@ -7122,8 +7130,7 @@
 
                 if (urlRoomId.length >= 4) {
                     document.getElementById('input-room-id').value = urlRoomId;
-                    switchView('lobby');
-                    showToast(`招待ルーム「${urlRoomId}」を検出しました。「参加する」を押して入室できます`, 'info');
+                    startJoinRoom(urlRoomId);
                 } else {
                     switchView('lobby');
                 }
